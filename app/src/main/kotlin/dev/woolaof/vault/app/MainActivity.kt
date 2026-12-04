@@ -35,6 +35,10 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settings = Settings(this)
+        // 冒烟测试用：直接带参数启动，跳过设置对话框
+        intent?.getStringExtra("token")?.let { settings.token = it }
+        intent?.getStringExtra("owner")?.let { settings.owner = it }
+        intent?.getStringExtra("repo")?.let { settings.repo = it }
         setContentView(buildLayout())
         if (!settings.configured) showSettings() else refresh()
     }

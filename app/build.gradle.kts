@@ -1,3 +1,5 @@
+val buildNumber = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 1
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -17,8 +19,8 @@ android {
         applicationId = "dev.woolaof.vault"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = buildNumber
+        versionName = "0.1.$buildNumber"
     }
 
     compileOptions {
@@ -26,13 +28,24 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // 固定的签名密钥，保证每次 CI 出的包能覆盖安装
+    signingConfigs {
+        create("vault") {
+            storeFile = rootProject.file("keystore/vault.jks")
+            storePassword = "vaultviewer"
+            keyAlias = "vault"
+            keyPassword = "vaultviewer"
+        }
+    }
 
     buildTypes {
         debug {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("vault")
         }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("vault")
         }
     }
 }
