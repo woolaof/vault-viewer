@@ -1,6 +1,5 @@
 package dev.woolaof.vault.app
 
-import android.app.Activity
 import android.app.AlertDialog
 import android.os.Bundle
 import android.text.Editable
@@ -15,7 +14,7 @@ import android.widget.Toast
 import io.noties.markwon.Markwon
 import java.io.File
 
-class EditorActivity : Activity() {
+class EditorActivity : ThemedActivity() {
 
     private lateinit var file: File
     internal lateinit var editor: EditText

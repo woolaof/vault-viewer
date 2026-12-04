@@ -1,6 +1,5 @@
 package dev.woolaof.vault.app
 
-import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -17,7 +16,7 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /** 出问题时先看这里：设置、本地状态、最近一次同步的错误。 */
-class DiagnosticsActivity : Activity() {
+class DiagnosticsActivity : ThemedActivity() {
 
     private lateinit var body: TextView
     private val executor = Executors.newSingleThreadExecutor()
@@ -70,6 +69,7 @@ class DiagnosticsActivity : Activity() {
             appendLine("仓库：${settings.owner}/${settings.repo}@${settings.branch}")
             appendLine("token：${if (settings.token.isBlank()) "未填" else "已填，长度 ${settings.token.length}"}")
             appendLine("本地文件：$localCount")
+            appendLine("外观：${appearance(settings)}")
             appendLine("远端最新：$remote")
             appendLine("状态文件：${stateFile.absolutePath}")
             appendLine(state)
@@ -99,6 +99,12 @@ class DiagnosticsActivity : Activity() {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("vault-viewer 诊断", body.text))
         toast("已复制")
+    }
+
+    private fun appearance(settings: Settings): String = when (settings.theme) {
+        ThemedActivity.DARK -> "深色"
+        ThemedActivity.LIGHT -> "浅色"
+        else -> "跟随系统"
     }
 
     private fun versionName(): String = runCatching {

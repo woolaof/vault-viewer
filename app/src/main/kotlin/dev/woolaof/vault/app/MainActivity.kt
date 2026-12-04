@@ -1,6 +1,5 @@
 package dev.woolaof.vault.app
 
-import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
@@ -13,6 +12,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import dev.woolaof.vault.core.PushResult
@@ -23,7 +23,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 
-class MainActivity : Activity() {
+class MainActivity : ThemedActivity() {
 
     private lateinit var settings: Settings
     private lateinit var list: ListView
@@ -68,6 +68,10 @@ class MainActivity : Activity() {
             setOnClickListener { sync() }
         }
         bar.addView(pathLabel)
+        bar.addView(Button(this).apply {
+            text = "搜"
+            setOnClickListener { startActivity(Intent(this@MainActivity, SearchActivity::class.java)) }
+        })
         bar.addView(syncButton)
         bar.addView(Button(this).apply {
             text = "＋"
@@ -89,6 +93,16 @@ class MainActivity : Activity() {
             } else {
                 startActivity(Intent(this, EditorActivity::class.java).putExtra("path", relative(file)))
             }
+        }
+        list.setOnItemLongClickListener { _, _, position, _ ->
+            val file = files[position]
+            AlertDialog.Builder(this)
+                .setTitle(file.name + if (file.isDirectory) "（目录）" else "")
+                .setItems(arrayOf("重命名", "删除")) { _, which ->
+                    if (which == 0) rename(file) else confirmDelete(file)
+                }
+                .show()
+            true
         }
 
         return LinearLayout(this).apply {
@@ -155,19 +169,23 @@ class MainActivity : Activity() {
 
                 when (val pushed = engine.push("phone: ${now()}")) {
                     is PushResult.Updated -> {
-                        log.ok("同步", "下载 ${pulled.downloaded}，上传 ${pushed.files.size}")
+                        log.ok(
+                            "同步",
+                            "下载 ${pulled.downloaded}，删除 ${pulled.removed}，上传 ${pushed.files.size}，" +
+                                "云端删除 ${pushed.deleted.size}",
+                        )
                         handler.post {
                             setBusy(false)
                             refresh()
-                            toast("下载 ${pulled.downloaded}，上传 ${pushed.files.size}")
+                            toast(summary(pulled.downloaded, pulled.removed, pushed.files.size, pushed.deleted.size))
                         }
                     }
                     is PushResult.NoChange -> {
-                        log.ok("同步", "下载 ${pulled.downloaded}，无本地改动")
+                        log.ok("同步", "下载 ${pulled.downloaded}，删除 ${pulled.removed}，无本地改动")
                         handler.post {
                             setBusy(false)
                             refresh()
-                            toast(if (pulled.downloaded > 0) "下载 ${pulled.downloaded} 个文件" else "已经是最新")
+                            toast(summary(pulled.downloaded, pulled.removed, 0, 0))
                         }
                     }
                     is PushResult.Conflicts -> {
@@ -191,9 +209,13 @@ class MainActivity : Activity() {
     }
 
     private fun showConflicts(engine: SyncEngine, paths: List<String>) {
+        val root = VaultStore.root(this)
+        val lines = paths.joinToString("\n") { path ->
+            if (File(root, path).exists()) path else "$path（手机上没有，可能删过）"
+        }
         AlertDialog.Builder(this)
             .setTitle("${paths.size} 个文件两边都改过")
-            .setMessage(paths.joinToString("\n") + "\n\n选哪边，另一边的版本都会被覆盖。")
+            .setMessage(lines + "\n\n选哪边，另一边的版本都会被覆盖。")
             .setPositiveButton("保留手机版") { _, _ -> pushForce(engine) }
             .setNegativeButton("用云端版") { _, _ -> acceptRemote(engine, paths) }
             .setNeutralButton("稍后", null)
@@ -208,7 +230,13 @@ class MainActivity : Activity() {
                 handler.post {
                     setBusy(false)
                     refresh()
-                    toast(if (result is PushResult.Updated) "已覆盖云端 ${result.files.size} 个文件" else "没有要上传的改动")
+                    toast(
+                        if (result is PushResult.Updated) {
+                            "已覆盖云端：写 ${result.files.size}，删 ${result.deleted.size}"
+                        } else {
+                            "没有要上传的改动"
+                        },
+                    )
                 }
             } catch (e: Throwable) {
                 handler.post { setBusy(false); showError(e) }
@@ -265,6 +293,67 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun summary(downloaded: Int, removed: Int, uploaded: Int, deleted: Int): String {
+        val parts = mutableListOf<String>()
+        if (downloaded > 0) parts += "下载 $downloaded"
+        if (removed > 0) parts += "跟随云端删 $removed"
+        if (uploaded > 0) parts += "上传 $uploaded"
+        if (deleted > 0) parts += "删掉 $deleted"
+        return if (parts.isEmpty()) "已经是最新" else parts.joinToString("，")
+    }
+
+    private fun rename(file: File) {
+        val input = EditText(this).apply {
+            setText(file.name)
+            setSelection(file.name.length)
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("重命名")
+            .setView(input)
+            .setPositiveButton("确定") { _, _ ->
+                val name = input.text.toString().trim()
+                when {
+                    name.isEmpty() || name == file.name -> Unit
+                    name.contains('/') -> toast("名字里不能有斜杠")
+                    else -> {
+                        val target = File(file.parentFile, name)
+                        if (target.exists()) {
+                            toast("已经有同名的")
+                        } else if (file.renameTo(target)) {
+                            refresh()
+                            toast("已改名，下次同步一起提交")
+                        } else {
+                            toast("改名失败，检查文件和目录是否被占用")
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun confirmDelete(file: File) {
+        val what = if (file.isDirectory) "目录「${file.name}」和里面的所有文件" else "「${file.name}」"
+        AlertDialog.Builder(this)
+            .setTitle("删除")
+            .setMessage(
+                "删除$what？\n\n手机本地立刻删除，下次同步提交到云端。" +
+                    "如果电脑上也改过这个文件，同步时会问你要哪边。",
+            )
+            .setPositiveButton("删除") { _, _ -> deleteItem(file) }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /** 列表里的删除，测试也走这里。 */
+    internal fun deleteItem(file: File): Boolean {
+        val ok = runCatching { file.deleteRecursively() }.getOrDefault(false)
+        refresh()
+        toast(if (ok) "已删除，下次同步一起提交" else "删除失败，检查文件是否被占用")
+        return ok
+    }
+
     private fun showSettings() {
         val fields = listOf(
             "owner" to settings.owner,
@@ -279,10 +368,27 @@ class MainActivity : Activity() {
                 setSingleLine(true)
             }
         }
+        val themeValues = listOf(ThemedActivity.SYSTEM, ThemedActivity.LIGHT, ThemedActivity.DARK)
+        val themePicker = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                listOf("跟随系统", "浅色", "深色"),
+            )
+            setSelection(themeValues.indexOf(settings.theme).coerceAtLeast(0))
+        }
+        val themeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(8), dp(16), 0)
+            addView(TextView(this@MainActivity).apply { text = "外观"; textSize = 16f })
+            addView(themePicker, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(8), dp(16), 0)
             inputs.forEach { addView(it) }
+            addView(themeRow)
         }
         AlertDialog.Builder(this)
             .setTitle("仓库设置")
@@ -292,7 +398,9 @@ class MainActivity : Activity() {
                 settings.repo = inputs[1].text.toString()
                 settings.branch = inputs[2].text.toString()
                 settings.token = inputs[3].text.toString()
-                refresh()
+                val before = settings.theme
+                settings.theme = themeValues.getOrElse(themePicker.selectedItemPosition) { ThemedActivity.SYSTEM }
+                if (settings.theme != before) recreate() else refresh()
             }
             .setNegativeButton("取消", null)
             .setNeutralButton("诊断") { _, _ -> startActivity(Intent(this, DiagnosticsActivity::class.java)) }

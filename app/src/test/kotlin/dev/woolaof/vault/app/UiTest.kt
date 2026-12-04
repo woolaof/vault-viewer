@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -112,6 +113,60 @@ class UiTest {
         assertNotNull("应该弹出设置对话框", org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog())
         val dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
         screenshot(dialog.window!!.decorView, "05-settings.png")
+    }
+
+    @Test
+    fun `搜索页按正文命中并能打开笔记`() {
+        val activity = Robolectric.buildActivity(SearchActivity::class.java).setup().get()
+
+        activity.searchNow("第一行")
+
+        assertTrue("应该搜到结果，状态=「${activity.status.text}」", activity.adapter.count > 0)
+        assertEquals("高中/化学/笔记.md", (activity.adapter.getItem(0) as Search.Hit).path)
+        assertTrue("状态应显示条数，实际=「${activity.status.text}」", activity.status.text.contains("找到"))
+        screenshot(activity, "06-search.png")
+
+        activity.list.performItemClick(null, 0, 0)
+        val next = org.robolectric.Shadows.shadowOf(activity).nextStartedActivity
+        assertEquals(EditorActivity::class.java.name, next.component?.className)
+        assertEquals("高中/化学/笔记.md", next.getStringExtra("path"))
+    }
+
+    @Test
+    fun `长按删除的文件从列表消失`() {
+        val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val file = File(root, "我的现状.md")
+        assertTrue("测试前文件应该存在", file.exists())
+
+        assertTrue(activity.deleteItem(file))
+
+        assertFalse("文件应该被删掉", file.exists())
+        val items = (0 until activity.adapter.count).map { activity.adapter.getItem(it) }
+        assertFalse("列表里不该还有它：$items", items.contains("我的现状.md"))
+    }
+
+    @Test
+    fun `深色外观把背景换成深色`() {
+        Settings(ctx).theme = ThemedActivity.DARK
+        val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+
+        val value = TypedValue()
+        assertTrue(activity.theme.resolveAttribute(android.R.attr.colorBackground, value, true))
+        val red = (value.data shr 16) and 0xFF
+
+        assertTrue("背景应该是深色，实际 #${Integer.toHexString(value.data)}", red < 0x60)
+        screenshot(activity, "07-dark.png")
+    }
+
+    @Test
+    fun `浅色外观背景不暗`() {
+        Settings(ctx).theme = ThemedActivity.LIGHT
+        val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+
+        val value = TypedValue()
+        activity.theme.resolveAttribute(android.R.attr.colorBackground, value, true)
+
+        assertTrue("背景应该是浅色，实际 #${Integer.toHexString(value.data)}", ((value.data shr 16) and 0xFF) > 0xC0)
     }
 
     private fun findButton(activity: Activity, text: String): Button? = find(activity.window.decorView) { v ->

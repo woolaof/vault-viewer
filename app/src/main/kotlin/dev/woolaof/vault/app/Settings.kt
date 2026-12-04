@@ -23,6 +23,11 @@ class Settings(context: Context) {
         get() = prefs.getString("token", "") ?: ""
         set(value) = prefs.edit().putString("token", value.trim()).apply()
 
+    /** system / light / dark */
+    var theme: String
+        get() = prefs.getString("theme", ThemedActivity.SYSTEM) ?: ThemedActivity.SYSTEM
+        set(value) = prefs.edit().putString("theme", value).apply()
+
     val configured: Boolean
         get() = token.isNotBlank() && owner.isNotBlank() && repo.isNotBlank()
 }

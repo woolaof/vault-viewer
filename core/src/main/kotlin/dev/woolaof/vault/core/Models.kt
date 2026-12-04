@@ -45,12 +45,13 @@ data class BlobResponse(
 @Serializable
 data class ShaResponse(val sha: String = "")
 
+/** sha 为 null 表示删除这个路径。 */
 @Serializable
 data class TreeItem(
     val path: String,
     val mode: String = "100644",
     val type: String = "blob",
-    val sha: String,
+    val sha: String?,
 )
 
 @Serializable

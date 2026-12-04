@@ -71,7 +71,9 @@ class FakeGitHub : Dispatcher() {
             method == "POST" && path.endsWith("/git/trees") -> {
                 val body = json.decodeFromString<TreeRequest>(request.body.readUtf8())
                 for (item in body.tree) {
-                    files[item.path] = blobsBySha[item.sha] ?: ByteArray(0)
+                    val sha = item.sha
+                    if (sha == null) files.remove(item.path)
+                    else files[item.path] = blobsBySha[sha] ?: ByteArray(0)
                 }
                 ok(json.encodeToString(ShaResponse("tree-${++counter}")))
             }

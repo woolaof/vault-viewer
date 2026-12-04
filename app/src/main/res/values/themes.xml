@@ -6,4 +6,12 @@
         <item name="android:navigationBarColor">#FFF6F4EF</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
+
+    <style name="Theme.VaultViewer.Dark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#FF7FD0B6</item>
+        <item name="android:statusBarColor">#FF141414</item>
+        <item name="android:navigationBarColor">#FF141414</item>
+        <item name="android:windowBackground">#FF121212</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
 </resources>

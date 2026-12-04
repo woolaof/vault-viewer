@@ -190,4 +190,112 @@ class SyncEngineTest {
         assertEquals(emptyList<String>(), result.conflicts)
         assertEquals("远端改", File(dir, "a.md").readText())
     }
+
+    @Test
+    fun `本地删除的文件推送时从远端删掉`() {
+        fake.put("a.md", "a")
+        fake.put("b.md", "b")
+        val e = engine()
+        e.pull()
+
+        File(dir, "a.md").delete()
+        val result = e.push("phone: 删除")
+
+        assertTrue(result is PushResult.Updated)
+        assertEquals(listOf("a.md"), (result as PushResult.Updated).deleted)
+        assertFalse("远端应已删除 a.md", "a.md" in fake.files)
+        assertTrue("b.md 不该动", "b.md" in fake.files)
+
+        e.pull()
+        assertFalse("再拉一次不该把文件带回来", File(dir, "a.md").exists())
+    }
+
+    @Test
+    fun `删除推送后状态里不再有该文件`() {
+        fake.put("a.md", "a")
+        val e = engine()
+        e.pull()
+
+        File(dir, "a.md").delete()
+        e.push("phone: 删除")
+
+        assertFalse("a.md" in e.currentState.files)
+        assertEquals(PushResult.NoChange, e.push("phone: 再来一次"))
+    }
+
+    @Test
+    fun `本地删除但远端改过时算冲突`() {
+        fake.put("a.md", "原始")
+        val e = engine()
+        e.pull()
+
+        File(dir, "a.md").delete()
+        fake.put("a.md", "远端改")
+
+        val result = e.push("phone: 测试")
+
+        assertTrue(result is PushResult.Conflicts)
+        assertEquals(listOf("a.md"), (result as PushResult.Conflicts).paths)
+        assertTrue("冲突时不该删云端文件", "a.md" in fake.files)
+    }
+
+    @Test
+    fun `强制推送时删除也生效`() {
+        fake.put("a.md", "原名")
+        val e = engine()
+        e.pull()
+
+        File(dir, "a.md").delete()
+        fake.put("a.md", "远端改")
+
+        val result = e.pushForce("phone: force")
+
+        assertTrue(result is PushResult.Updated)
+        assertFalse("a.md" in fake.files)
+    }
+
+    @Test
+    fun `拉取时本地删除而云端改过算冲突`() {
+        fake.put("a.md", "原始")
+        val e = engine()
+        e.pull()
+
+        File(dir, "a.md").delete()
+        fake.put("a.md", "远端改")
+
+        val result = e.pull()
+
+        assertEquals(listOf("a.md"), result.conflicts)
+        assertFalse("冲突时不该把文件下载回来", File(dir, "a.md").exists())
+    }
+
+    @Test
+    fun `保留云端时恢复本地删掉的文件`() {
+        fake.put("a.md", "原始")
+        val e = engine()
+        e.pull()
+
+        File(dir, "a.md").delete()
+        fake.put("a.md", "远端改")
+
+        val result = e.acceptRemote(setOf("a.md"))
+
+        assertEquals(emptyList<String>(), result.conflicts)
+        assertEquals("远端改", File(dir, "a.md").readText())
+    }
+
+    @Test
+    fun `云端删除的文件本地跟着删并计数`() {
+        fake.put("a.md", "a")
+        fake.put("b.md", "b")
+        val e = engine()
+        e.pull()
+
+        fake.remove("a.md")
+        val result = e.pull()
+
+        assertEquals(1, result.removed)
+        assertFalse(File(dir, "a.md").exists())
+        assertTrue(File(dir, "b.md").exists())
+    }
 }

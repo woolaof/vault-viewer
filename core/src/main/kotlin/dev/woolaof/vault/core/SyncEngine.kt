@@ -20,12 +20,19 @@ data class SyncResult(
     val downloaded: Int,
     val conflicts: List<String>,
     val commit: String,
+    /** 云端删掉、本地跟着删掉的文件数。 */
+    val removed: Int = 0,
 )
 
 sealed class PushResult {
     data object NoChange : PushResult()
     data class Conflicts(val paths: List<String>) : PushResult()
-    data class Updated(val commit: String, val files: List<String>) : PushResult()
+    data class Updated(
+        val commit: String,
+        val files: List<String>,
+        /** 这次提交里删掉的路径。 */
+        val deleted: List<String> = emptyList(),
+    ) : PushResult()
 }
 
 object VaultPaths {
@@ -70,14 +77,16 @@ class SyncEngine(
 
         val conflicts = mutableListOf<String>()
         var downloaded = 0
+        var removed = 0
 
         for (entry in entries) {
             val known = state.files[entry.path]
             if (known?.sha == entry.sha) continue
 
             val local = localSha(entry.path)
-            val locallyChanged = local != null && known != null && local != known.sha
-            if (locallyChanged && entry.path !in overwrite) {
+            // 本地改过，或者本地删了但云端又改过，都不能直接覆盖
+            val touched = known != null && local != known.sha
+            if (touched && entry.path !in overwrite) {
                 conflicts += entry.path
                 continue
             }
@@ -94,13 +103,14 @@ class SyncEngine(
                 conflicts += path
                 continue
             }
+            if (fileOf(path).exists()) removed++
             fileOf(path).delete()
             state = state.copy(files = state.files - path)
         }
 
         state = state.copy(commit = ref)
         save()
-        return SyncResult(downloaded, conflicts, ref)
+        return SyncResult(downloaded, conflicts, ref, removed)
     }
 
     /** 「保留云端」：把指定路径的远端版本取下来覆盖本地。 */
@@ -122,18 +132,20 @@ class SyncEngine(
 
             val local = scanLocal()
             val changed = local.filter { (path, sha) -> state.files[path]?.sha != sha }
+            // 状态里有、本地已没有的，就是删掉的
+            val deleted = state.files.keys.filter { it !in local }
             if (!force) {
-                val conflicts = changed.keys.filter { path ->
+                val conflicts = (changed.keys + deleted).filter { path ->
                     val remoteSha = remote[path] ?: return@filter false
                     remoteSha != state.files[path]?.sha
                 }
                 if (conflicts.isNotEmpty()) return PushResult.Conflicts(conflicts.toList())
             }
-            if (changed.isEmpty()) return PushResult.NoChange
+            if (changed.isEmpty() && deleted.isEmpty()) return PushResult.NoChange
 
             val items = changed.map { (path, _) ->
                 TreeItem(path = path, sha = api.createBlob(fileOf(path).readBytes()))
-            }
+            } + deleted.filter { it in remote }.map { TreeItem(path = it, sha = null) }
             val tree = api.createTree(remoteTree, items)
             val commit = api.createCommit(message, tree, listOf(ref))
 
@@ -146,10 +158,10 @@ class SyncEngine(
 
             state = state.copy(
                 commit = commit,
-                files = state.files + changed.mapValues { FileEntry(it.value, fileOf(it.key).length()) },
+                files = (state.files + changed.mapValues { FileEntry(it.value, fileOf(it.key).length()) }) - deleted,
             )
             save()
-            return PushResult.Updated(commit, changed.keys.toList())
+            return PushResult.Updated(commit, changed.keys.toList(), deleted)
         }
     }
 

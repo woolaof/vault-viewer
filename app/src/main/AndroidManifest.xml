@@ -23,6 +23,11 @@
             android:exported="false" />
 
         <activity
+            android:name=".SearchActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".EditorActivity"
             android:exported="true"
             android:windowSoftInputMode="adjustResize" />
