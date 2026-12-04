@@ -5,6 +5,8 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
@@ -26,9 +28,10 @@ import java.util.concurrent.Executors
 class MainActivity : ThemedActivity() {
 
     private lateinit var settings: Settings
+    internal lateinit var bar: LinearLayout
     private lateinit var list: ListView
-    private lateinit var pathLabel: TextView
-    private lateinit var syncButton: Button
+    internal lateinit var pathLabel: TextView
+    private lateinit var syncButton: TextView
     internal lateinit var adapter: ArrayAdapter<String>
     private val executor = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
@@ -53,34 +56,24 @@ class MainActivity : ThemedActivity() {
     }
 
     private fun buildLayout(): LinearLayout {
-        val bar = LinearLayout(this).apply {
+        bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(8), dp(8), dp(8))
+            setPadding(dp(10), dp(6), dp(6), dp(6))
         }
         pathLabel = TextView(this).apply {
-            textSize = 16f
+            textSize = 15f
             text = "库"
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        syncButton = Button(this).apply {
-            text = "同步"
-            setOnClickListener { sync() }
-        }
+        syncButton = actionButton("同步") { sync() }
         bar.addView(pathLabel)
-        bar.addView(Button(this).apply {
-            text = "搜"
-            setOnClickListener { startActivity(Intent(this@MainActivity, SearchActivity::class.java)) }
-        })
+        bar.addView(actionButton("搜") { startActivity(Intent(this@MainActivity, SearchActivity::class.java)) })
         bar.addView(syncButton)
-        bar.addView(Button(this).apply {
-            text = "＋"
-            setOnClickListener { newNote() }
-        })
-        bar.addView(Button(this).apply {
-            text = "设置"
-            setOnClickListener { showSettings() }
-        })
+        bar.addView(actionButton("＋") { newNote() })
+        bar.addView(actionButton("设置") { showSettings() })
 
         list = ListView(this)
         adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, mutableListOf<String>())
@@ -110,6 +103,34 @@ class MainActivity : ThemedActivity() {
             addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
+    }
+
+    /**
+     * 顶栏四个动作要挤进 360dp 的屏。默认 Button 带 88dp 最小宽度和按钮底图的横向留白，
+     * 四个占掉 352dp，库名被挤成竖排、整条顶栏拉得很高。这里用文字按钮，宽度只由文字和
+     * 左右各 10dp 内边距决定，点按范围靠最小高度保证。
+     */
+    private fun actionButton(label: String, action: () -> Unit): TextView {
+        val ripple = TypedValue()
+        theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)
+        return TextView(this).apply {
+            text = label
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setPadding(dp(10), 0, dp(10), 0)
+            minimumHeight = dp(44)
+            setTextColor(themeColor(android.R.attr.colorAccent))
+            isClickable = true
+            isFocusable = true
+            if (ripple.resourceId != 0) setBackgroundResource(ripple.resourceId)
+            setOnClickListener { action() }
+        }
+    }
+
+    private fun themeColor(attr: Int): Int {
+        val value = TypedValue()
+        theme.resolveAttribute(attr, value, true)
+        return value.data
     }
 
     override fun onBackPressed() {
@@ -142,6 +163,7 @@ class MainActivity : ThemedActivity() {
     private fun setBusy(value: Boolean) {
         busy = value
         syncButton.isEnabled = !value
+        syncButton.alpha = if (value) 0.4f else 1f
         syncButton.text = if (value) "同步中…" else "同步"
     }
 

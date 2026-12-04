@@ -116,6 +116,28 @@ class UiTest {
     }
 
     @Test
+    fun `360dp 宽时顶栏只有一行`() {
+        val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val root = activity.window.decorView
+        val width = 720 // xhdpi 下正好 360dp，窄屏手机
+        val height = 1280
+        root.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+        )
+        root.layout(0, 0, width, height)
+
+        assertEquals("库名要单行，实际 ${activity.pathLabel.lineCount} 行", 1, activity.pathLabel.lineCount)
+        assertTrue("顶栏高度 ${activity.bar.height}px 太大，可能换行了", activity.bar.height <= 130)
+        assertEquals(
+            "库名被按钮挤没了，宽度 ${activity.pathLabel.width}px",
+            0,
+            activity.pathLabel.layout?.getEllipsisCount(0) ?: -1,
+        )
+        screenshotAt(root, "08-narrow.png", width, height)
+    }
+
+    @Test
     fun `搜索页按正文命中并能打开笔记`() {
         val activity = Robolectric.buildActivity(SearchActivity::class.java).setup().get()
 
@@ -185,9 +207,9 @@ class UiTest {
 
     private fun screenshot(activity: Activity, name: String) = screenshot(activity.window.decorView, name)
 
-    private fun screenshot(view: View, name: String) {
-        val w = 1080
-        val h = 2160
+    private fun screenshot(view: View, name: String) = screenshotAt(view, name, 1080, 2160)
+
+    private fun screenshotAt(view: View, name: String, w: Int, h: Int) {
         view.measure(
             View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY),
