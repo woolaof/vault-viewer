@@ -48,10 +48,20 @@ jobs:
           key: robolectric-${{ env.ROBOLECTRIC_VER }}
       - name: robolectric jar
         run: |
+          set -e
           mkdir -p .robolectric-deps
-          test -s ".robolectric-deps/$ROBOLECTRIC_JAR" || curl -sSL --retry 3 -o ".robolectric-deps/$ROBOLECTRIC_JAR" \
-            "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$ROBOLECTRIC_VER/$ROBOLECTRIC_JAR"
+          FILE=".robolectric-deps/$ROBOLECTRIC_JAR"
+          if [ ! -s "$FILE" ]; then
+            curl -fsSL --retry 3 -o "$FILE" "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$ROBOLECTRIC_VER/$ROBOLECTRIC_JAR"
+          fi
+          ls -l .robolectric-deps
+          unzip -tq "$FILE" | tail -1
       - run: ./gradlew :app:assembleDebug :app:testDebugUnitTest -PbuildNumber=${{ github.run_number }} --no-daemon --stacktrace
+      - name: test report
+        if: always()
+        run: |
+          ls -l app/build/test-results/testDebugUnitTest || true
+          grep -oh 'Path is not a file[^"]*' app/build/test-results/testDebugUnitTest/*.xml || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
