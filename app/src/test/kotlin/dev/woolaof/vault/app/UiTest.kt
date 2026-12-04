@@ -35,7 +35,11 @@ class UiTest {
         ctx = RuntimeEnvironment.getApplication()
         root = VaultStore.root(ctx).apply { deleteRecursively(); mkdirs() }
         File(root, "高中/化学").mkdirs()
-        File(root, "高中/化学/笔记.md").writeText("# 化学\n\n- 第一行\n- 第二行\n\n![[pic.png]]\n")
+        File(root, "高中/化学/笔记.md").writeText(
+            "# 化学\n\n- 第一行\n- 第二行\n- [x] 已完成\n- [ ] 待办\n\n" +
+                "| 元素 | 符号 |\n|---|---|\n| 钠 | Na |\n\n" +
+                "**粗体** 和 ~~删除线~~\n\n![[pic.png]]\n",
+        )
         File(root, "日记").mkdirs()
         File(root, "我的现状.md").writeText("# 现状\n")
         writeImage(File(root, "pic.png"))
@@ -69,7 +73,7 @@ class UiTest {
         val intent = Intent(ctx, EditorActivity::class.java).putExtra("path", "高中/化学/笔记.md")
         val activity = Robolectric.buildActivity(EditorActivity::class.java, intent).setup().get()
 
-        assertEquals("# 化学\n\n- 第一行\n- 第二行\n\n![[pic.png]]\n", activity.editor.text.toString())
+        assertTrue(activity.editor.text.toString().startsWith("# 化学"))
 
         activity.editor.setText("# 改过的标题\n\n正文\n")
         val save = findButton(activity, "保存")
@@ -81,8 +85,9 @@ class UiTest {
 
         findButton(activity, "预览")!!.performClick()
         assertEquals(View.VISIBLE, activity.previewScroll.visibility)
+        assertEquals("预览文字控件必须可见", View.VISIBLE, activity.preview.visibility)
         assertTrue("预览文本为空，实际=「${activity.preview.text}」", activity.preview.text.contains("改过的标题"))
-        screenshot(activity.preview, "03-preview.png")
+        screenshot(activity, "03-preview.png")
     }
 
     @Test

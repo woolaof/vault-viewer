@@ -73,7 +73,6 @@ class EditorActivity : Activity() {
         preview = TextView(this).apply {
             setPadding(dp(12), dp(8), dp(12), dp(8))
             setTextIsSelectable(true)
-            visibility = android.view.View.GONE
         }
         previewScroll = ScrollView(this).apply {
             isFillViewport = true
@@ -95,9 +94,11 @@ class EditorActivity : Activity() {
             val index = Markdown.index(VaultStore.root(this))
             val text = Markdown.expand(editor.text.toString(), index)
             markwon.setMarkdown(preview, text)
+            preview.visibility = android.view.View.VISIBLE
             previewScroll.visibility = android.view.View.VISIBLE
             editorScroll.visibility = android.view.View.GONE
         } else {
+            preview.visibility = android.view.View.GONE
             previewScroll.visibility = android.view.View.GONE
             editorScroll.visibility = android.view.View.VISIBLE
         }

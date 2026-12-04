@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import io.noties.markwon.Markwon
+import io.noties.markwon.ext.strikethrough.StrikethroughPlugin
+import io.noties.markwon.ext.tables.TablePlugin
+import io.noties.markwon.ext.tasklist.TaskListPlugin
 import io.noties.markwon.image.ImagesPlugin
 import io.noties.markwon.image.SchemeHandler
 import io.noties.markwon.image.ImageItem
@@ -29,6 +32,9 @@ object Markdown {
     fun renderer(context: Context): Markwon =
         Markwon.builder(context)
             .usePlugin(ImagesPlugin.create { plugin -> plugin.addSchemeHandler(FileScheme(context)) })
+            .usePlugin(TablePlugin.create(context))
+            .usePlugin(TaskListPlugin.create(context))
+            .usePlugin(StrikethroughPlugin.create())
             .build()
 
     private class FileScheme(private val context: Context) : SchemeHandler() {
