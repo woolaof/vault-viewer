@@ -67,13 +67,21 @@ class GitHubApi(
             ?: throw IllegalStateException("响应里没有 tree.sha")
     }
 
-    /** 递归列出整棵树。 */
+    /**
+     * 递归列出整棵树。
+     * GitHub 在超过 10 万条或 7MB 时只返回一部分并置 truncated，这里直接报错，
+     * 不能拿着缺文件的树去同步，否则远端有的文件会被当成「已删除」。
+     */
     fun tree(treeSha: String, recursive: Boolean = true): List<TreeEntry> {
         val u = url("git", "trees", treeSha).newBuilder()
             .apply { if (recursive) addQueryParameter("recursive", "1") }
             .build()
         val text = exec("GET", u)
-        return json.decodeFromString<TreeResponse>(text).tree
+        val response = json.decodeFromString<TreeResponse>(text)
+        check(!response.truncated) {
+            "GitHub 返回的目录树被截断（$treeSha），库太大或文件太多，本次同步没有完成"
+        }
+        return response.tree
     }
 
     /** 取 blob 的原始字节。 */

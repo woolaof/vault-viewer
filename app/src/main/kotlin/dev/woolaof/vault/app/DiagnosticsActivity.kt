@@ -18,7 +18,7 @@ import java.util.concurrent.Executors
 /** 出问题时先看这里：设置、本地状态、最近一次同步的错误。 */
 class DiagnosticsActivity : ThemedActivity() {
 
-    private lateinit var body: TextView
+    internal lateinit var body: TextView
     private val executor = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
     private var remote = "未查询"

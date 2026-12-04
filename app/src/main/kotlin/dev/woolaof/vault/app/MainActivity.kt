@@ -70,9 +70,9 @@ class MainActivity : ThemedActivity() {
         }
         syncButton = actionButton("同步") { sync() }
         bar.addView(pathLabel)
-        bar.addView(actionButton("搜") { startActivity(Intent(this@MainActivity, SearchActivity::class.java)) })
+        bar.addView(actionButton("搜索") { startActivity(Intent(this@MainActivity, SearchActivity::class.java)) })
         bar.addView(syncButton)
-        bar.addView(actionButton("＋") { newNote() })
+        bar.addView(actionButton("新建") { showNewMenu() })
         bar.addView(actionButton("设置") { showSettings() })
 
         list = ListView(this)
@@ -292,7 +292,19 @@ class MainActivity : ThemedActivity() {
             .show()
     }
 
-    private fun newNote() {
+    /** 顶栏「新建」：先选笔记还是文件夹。 */
+    internal fun showNewMenu() {
+        if (busy) return
+        AlertDialog.Builder(this)
+            .setTitle(if (currentDir.isEmpty()) "新建" else "在 /$currentDir 下新建")
+            .setItems(arrayOf("新建笔记", "新建文件夹")) { _, which ->
+                if (which == 0) newNote() else newFolder()
+            }
+            .show()
+    }
+
+    /** 新建笔记，测试也走这里。 */
+    internal fun newNote() {
         if (busy) return
         val input = EditText(this).apply { hint = "笔记名，不用写 .md"; setSingleLine(true) }
         AlertDialog.Builder(this)
@@ -315,6 +327,36 @@ class MainActivity : ThemedActivity() {
             .show()
     }
 
+    /** 在当前目录下建一个空文件夹，测试也走这里。 */
+    internal fun newFolder() {
+        if (busy) return
+        val input = EditText(this).apply { hint = "文件夹名"; setSingleLine(true) }
+        AlertDialog.Builder(this)
+            .setTitle(if (currentDir.isEmpty()) "新建文件夹" else "在 /$currentDir 下新建文件夹")
+            .setView(input)
+            .setPositiveButton("创建") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isEmpty()) return@setPositiveButton
+                if (name.contains('/')) {
+                    toast("名字里不能有斜杠")
+                    return@setPositiveButton
+                }
+                val target = File(VaultStore.root(this), if (currentDir.isEmpty()) name else "$currentDir/$name")
+                if (target.exists()) {
+                    toast("已经有同名的")
+                    return@setPositiveButton
+                }
+                if (target.mkdirs()) {
+                    refresh()
+                    toast("已创建")
+                } else {
+                    toast("创建失败，检查文件是否被占用")
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     private fun summary(downloaded: Int, removed: Int, uploaded: Int, deleted: Int): String {
         val parts = mutableListOf<String>()
         if (downloaded > 0) parts += "下载 $downloaded"
@@ -324,7 +366,8 @@ class MainActivity : ThemedActivity() {
         return if (parts.isEmpty()) "已经是最新" else parts.joinToString("，")
     }
 
-    private fun rename(file: File) {
+    /** 列表里的重命名，测试也走这里。 */
+    internal fun rename(file: File) {
         val input = EditText(this).apply {
             setText(file.name)
             setSelection(file.name.length)
@@ -376,7 +419,8 @@ class MainActivity : ThemedActivity() {
         return ok
     }
 
-    private fun showSettings() {
+    /** 仓库设置，测试也走这里。 */
+    internal fun showSettings() {
         val fields = listOf(
             "owner" to settings.owner,
             "repo" to settings.repo,

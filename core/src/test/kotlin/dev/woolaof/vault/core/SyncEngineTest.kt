@@ -2,6 +2,7 @@ package dev.woolaof.vault.core
 
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -297,5 +298,132 @@ class SyncEngineTest {
         assertEquals(1, result.removed)
         assertFalse(File(dir, "a.md").exists())
         assertTrue(File(dir, "b.md").exists())
+    }
+
+    @Test
+    fun `目录树被截断时直接报错`() {
+        fake.put("a.md", "x")
+        fake.truncated = true
+
+        val error = runCatching { engine().pull() }.exceptionOrNull()
+
+        assertTrue("应该抛截断异常，实际 $error", error is IllegalStateException)
+        assertTrue("消息里要说明截断，实际「${error?.message}」", error!!.message!!.contains("截断"))
+        assertFalse("截断时不该写任何文件", File(dir, "a.md").exists())
+    }
+
+    @Test
+    fun `推送遇到 422 时重试并成功`() {
+        fake.put("a.md", "原始")
+        val e = engine()
+        e.pull()
+        File(dir, "a.md").writeText("手机改的")
+
+        fake.updateRefFailures = 2
+        val result = e.push("phone: 重试")
+
+        assertTrue("重试两次后应该成功，实际 $result", result is PushResult.Updated)
+        assertEquals("422 两次加成功一次", 3, fake.updateRefAttempts)
+        assertEquals(1, fake.refPatches)
+        assertEquals("手机改的", String(fake.files["a.md"]!!))
+    }
+
+    @Test
+    fun `连续三次 422 后抛出异常`() {
+        fake.put("a.md", "原始")
+        val e = engine()
+        e.pull()
+        File(dir, "a.md").writeText("手机改的")
+
+        fake.updateRefFailures = 99
+        val error = runCatching { e.push("phone: 一直冲突") }.exceptionOrNull()
+
+        assertTrue("应该抛 422，实际 $error", error is GitHubException)
+        assertEquals(422, (error as GitHubException).code)
+        assertEquals("最多试三次", 3, fake.updateRefAttempts)
+        assertEquals("失败时不该改远端", "原始", String(fake.files["a.md"]!!))
+    }
+
+    @Test
+    fun `状态文件损坏时按空状态重新拉取`() {
+        fake.put("a.md", "x")
+        engine().pull()
+        File(dir.parentFile, "vault-state.json").writeText("{坏掉的 json")
+
+        val fresh = engine()
+
+        assertEquals(emptyMap<String, FileEntry>(), fresh.currentState.files)
+        assertEquals(1, fresh.pull().downloaded)
+        assertEquals("x", File(dir, "a.md").readText())
+    }
+
+    @Test
+    fun `远端路径带上级目录时拒绝写入`() {
+        fake.put("../evil.md", "坏")
+
+        val error = runCatching { engine().pull() }.exceptionOrNull()
+
+        assertTrue("应该拒绝 .. 路径，实际 $error", error is IllegalArgumentException)
+        assertTrue("消息应说明非法路径，实际「${error?.message}」", error!!.message!!.contains("非法路径"))
+        assertFalse("不能写到工作区外面", File(dir.parentFile, "evil.md").exists())
+    }
+
+    @Test
+    fun `忽略 obsidian 和 trash 目录`() {
+        fake.put("a.md", "正常")
+        fake.put(".obsidian/app.json", "{}")
+        fake.put(".trash/删掉的.md", "x")
+
+        val e = engine()
+        val pulled = e.pull()
+        File(dir, ".obsidian/local.json").apply { parentFile?.mkdirs() }.writeText("{}")
+
+        assertEquals(1, pulled.downloaded)
+        assertFalse(File(dir, ".obsidian/app.json").exists())
+        assertFalse(File(dir, ".trash/删掉的.md").exists())
+
+        assertEquals(PushResult.NoChange, e.push("phone: 忽略"))
+        assertFalse("本地的 .obsidian 不该上传", ".obsidian/local.json" in fake.files)
+    }
+
+    @Test
+    fun `二进制文件原样往返`() {
+        val bytes = byteArrayOf(0, 1, 2, -1, 0x7F, 0x0A)
+        fake.put("图/像素.bin", bytes)
+
+        val e = engine()
+        e.pull()
+        assertArrayEquals(bytes, File(dir, "图/像素.bin").readBytes())
+
+        val changed = bytes + byteArrayOf(9)
+        File(dir, "图/像素.bin").writeBytes(changed)
+        assertTrue(e.push("phone: 二进制") is PushResult.Updated)
+        assertArrayEquals(changed, fake.files["图/像素.bin"])
+    }
+
+    @Test
+    fun `空文件也能同步`() {
+        fake.put("空.md", ByteArray(0))
+
+        val e = engine()
+        e.pull()
+
+        assertTrue(File(dir, "空.md").exists())
+        assertEquals(0, File(dir, "空.md").length())
+        assertEquals(PushResult.NoChange, e.push("noop"))
+    }
+
+    @Test
+    fun `文件名含空格和表情也能同步`() {
+        val name = "我的 笔记 🙂.md"
+        fake.put(name, "内容")
+
+        val e = engine()
+        e.pull()
+
+        assertEquals("内容", File(dir, name).readText())
+        File(dir, name).writeText("改过")
+        assertTrue(e.push("phone: 空格") is PushResult.Updated)
+        assertEquals("改过", String(fake.files[name]!!))
     }
 }

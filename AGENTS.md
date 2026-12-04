@@ -2,7 +2,7 @@
 
 安卓上打开并编辑 GitHub 上的 Obsidian 库。原生 View，不跑 git，直接调 GitHub 的 Git Data API。装在用户的小米/红米级 Android 10 设备上，安装包 2.3 MB。
 
-项目在 `/root/projects/vault-viewer`（DSH 工作区就叫这个）。工具链不在项目里，共用 `/root/projects/通用/.tools`；`scripts/test.sh` 的默认值指向那里。
+项目在 `/root/projects/vault-viewer`（DSH 工作区就叫这个）。工具链在项目内 `.tools/`（Android SDK、Gradle、依赖缓存），`scripts/test.sh` 的默认值指向它。
 
 改代码前先读 `docs/架构.md`（同步规则、冲突和删除的语义都在里面），发布流程在 `docs/开发.md`。
 
@@ -48,11 +48,14 @@ vault-viewer/scripts/test.sh --live   # 加真 GitHub 往返
 - 签名固定，`keystore/vault.jks`，改了就没法覆盖安装，等于让用户卸载重装、丢掉本地库。
 - 改 `SyncEngine` 必须同时补 `SyncEngineTest` 的用例；删除、冲突、强制推送都有现成对照。
 - 改界面跑 `:app:testDebugUnitTest`，看 `app/build/screenshots/` 的图，不要靠"应该没问题"。
+- **加删测试用例或测试文件，同时改 `docs/开发.md` 的「测试分布」表**；数量以 `scripts/test.sh` 汇总的实际结果为准，覆盖范围写具体行为，不写「若干」。
+- **改同步规则、界面约定、命令或发布步骤，同时改 `docs/架构.md` / `docs/开发.md` 对应小节**。`scripts/test.sh` 的参数、前置检查、汇总口径变了，同步改脚本头注释和「测试」一节。
 
 ## 用户的习惯
 
 - 中文，直接说结论，不要客套。
 - 尽量少让他装机测试：能靠 Robolectric 截图确认的就别让他装。
+- 每次交付或发布，把 APK 的下载链接一起发过来，不要让他再去 Release 页找。
 - 出错时他会从「设置 → 诊断 → 复制」把内容发过来，报错信息要写清楚哪一步、哪个文件。
 - 他的库 `woolaof/obsidian_vault` 有 549 个文件、33 MB，手机端同步过一次全量。
 

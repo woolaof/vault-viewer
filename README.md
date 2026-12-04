@@ -50,9 +50,9 @@ app 测试跑完在 `app/build/screenshots/` 留截图，改界面后直接看�
 ## 构建
 
 ```bash
-export ANDROID_HOME=/root/projects/通用/.tools/android-sdk
-export GRADLE_USER_HOME=/root/projects/通用/.tools/gradle-home
-/root/projects/通用/.tools/gradle-8.11.1/bin/gradle :app:assembleDebug -PbuildNumber=13
+export ANDROID_HOME=/root/projects/vault-viewer/.tools/android-sdk
+export GRADLE_USER_HOME=/root/projects/vault-viewer/.tools/gradle-home
+/root/projects/vault-viewer/.tools/gradle-8.11.1/bin/gradle :app:assembleDebug -PbuildNumber=13
 ```
 
 CI 出 `app-debug.apk`，产物在 Actions 的 artifact 里；发布用 GitHub Release，见 `docs/开发.md`。

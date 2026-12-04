@@ -62,4 +62,15 @@ class SearchTest {
         assertEquals(30, hits.size)
         assertEquals("n0.md", hits.first().path)
     }
+
+    @Test
+    fun `超过 200 条时截断`() {
+        val root = tmp.newFolder("huge")
+        repeat(201) { i -> File(root, "n%03d.md".format(i)).writeText("关键词 $i") }
+
+        val hits = Search.run(root, "关键词")
+
+        assertEquals(Search.LIMIT, hits.size)
+        assertEquals("截断时也要去重", Search.LIMIT, hits.map { it.path }.distinct().size)
+    }
 }

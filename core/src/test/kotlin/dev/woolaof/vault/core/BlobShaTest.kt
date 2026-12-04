@@ -16,6 +16,12 @@ class BlobShaTest {
 
     @Test
     fun `中文按 utf8 计算`() {
-        assertEquals(BlobSha.of("你好".toByteArray(Charsets.UTF_8)), BlobSha.of("你好"))
+        // sha1("blob 6\0你好")，与 git hash-object 的结果一致
+        assertEquals("f3ca6104089db6e23891a35bfa058d287281c476", BlobSha.of("你好"))
+    }
+
+    @Test
+    fun `含空格的内容`() {
+        assertEquals("37d4e6c5c48ba0d245164c4e10d5f41140cab980", BlobSha.of("hi there\n"))
     }
 }

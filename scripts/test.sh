@@ -9,7 +9,7 @@
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-TOOLS=${VAULT_TOOLS:-/root/projects/通用/.tools}
+TOOLS=${VAULT_TOOLS:-$ROOT/.tools}
 export ANDROID_HOME=${ANDROID_HOME:-$TOOLS/android-sdk}
 export ANDROID_USER_HOME=${ANDROID_USER_HOME:-$TOOLS/android-home}
 export GRADLE_USER_HOME=${GRADLE_USER_HOME:-$TOOLS/gradle-home}

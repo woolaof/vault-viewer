@@ -18,7 +18,7 @@ ROOT = sys.argv[1] if len(sys.argv) > 1 else "."
 MESSAGE = sys.argv[2] if len(sys.argv) > 2 else "sync from workspace"
 SKIP_DIRS = {
     ".git", "build", ".gradle", ".idea", "captures", ".robolectric-deps", ".testhome",
-    ".local", ".secrets",
+    ".local", ".secrets", ".tools",
 }
 SKIP_FILES = {"local.properties"}
 

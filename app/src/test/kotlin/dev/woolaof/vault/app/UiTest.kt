@@ -8,7 +8,7 @@ import android.graphics.Canvas
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
+import android.widget.TextView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -52,6 +52,11 @@ class UiTest {
         }
     }
 
+    private fun editor(): EditorActivity {
+        val intent = Intent(ctx, EditorActivity::class.java).putExtra("path", "高中/化学/笔记.md")
+        return Robolectric.buildActivity(EditorActivity::class.java, intent).setup().get()
+    }
+
     private fun writeImage(target: File) {
         val bitmap = Bitmap.createBitmap(120, 80, Bitmap.Config.ARGB_8888)
         Canvas(bitmap).drawColor(android.graphics.Color.rgb(200, 60, 40))
@@ -77,14 +82,14 @@ class UiTest {
         assertTrue(activity.editor.text.toString().startsWith("# 化学"))
 
         activity.editor.setText("# 改过的标题\n\n正文\n")
-        val save = findButton(activity, "保存")
+        val save = findText(activity, "保存")
         assertNotNull("找不到保存按钮", save)
         save!!.performClick()
 
         assertEquals("# 改过的标题\n\n正文\n", File(root, "高中/化学/笔记.md").readText())
         screenshot(activity, "02-editor.png")
 
-        findButton(activity, "预览")!!.performClick()
+        findText(activity, "预览")!!.performClick()
         assertEquals(View.VISIBLE, activity.previewScroll.visibility)
         assertEquals("预览文字控件必须可见", View.VISIBLE, activity.preview.visibility)
         assertTrue("预览文本为空，实际=「${activity.preview.text}」", activity.preview.text.contains("改过的标题"))
@@ -95,7 +100,7 @@ class UiTest {
     fun `预览把双链图片换成可渲染的链接`() {
         val intent = Intent(ctx, EditorActivity::class.java).putExtra("path", "高中/化学/笔记.md")
         val activity = Robolectric.buildActivity(EditorActivity::class.java, intent).setup().get()
-        findButton(activity, "预览")!!.performClick()
+        findText(activity, "预览")!!.performClick()
 
         val text = activity.preview.text.toString()
         assertFalse("原始双链语法不该出现在预览里：$text", text.contains("![[pic.png]]"))
@@ -104,6 +109,52 @@ class UiTest {
         org.robolectric.shadows.ShadowLooper.idleMainLooper()
         activity.preview.invalidate()
         screenshot(activity.preview, "04-preview-image.png")
+    }
+
+    @Test
+    fun `顶栏四个按钮都是两个字`() {
+        val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+
+        val labels = (0 until activity.bar.childCount)
+            .map { activity.bar.getChildAt(it) }
+            .filterIsInstance<TextView>()
+            .map { it.text.toString() }
+
+        assertEquals(listOf("obsidian_vault", "搜索", "同步", "新建", "设置"), labels)
+    }
+
+    @Test
+    fun `缩进给选中行加两个空格`() {
+        val activity = editor()
+        activity.editor.setText("第一行\n第二行\n")
+        activity.editor.setSelection(0, 7)
+
+        findText(activity, "缩进")!!.performClick()
+
+        assertEquals("  第一行\n  第二行\n", activity.editor.text.toString())
+    }
+
+    @Test
+    fun `反缩进去掉行首两个空格`() {
+        val activity = editor()
+        activity.editor.setText("  第一行\n  第二行\n")
+        activity.editor.setSelection(0, 11)
+
+        findText(activity, "反缩进")!!.performClick()
+
+        assertEquals("第一行\n第二行\n", activity.editor.text.toString())
+    }
+
+    @Test
+    fun `没有选中时缩进在光标处插两个空格`() {
+        val activity = editor()
+        activity.editor.setText("abc")
+        activity.editor.setSelection(1)
+
+        findText(activity, "缩进")!!.performClick()
+
+        assertEquals("a  bc", activity.editor.text.toString())
+        assertEquals(3, activity.editor.selectionStart)
     }
 
     @Test
@@ -191,9 +242,8 @@ class UiTest {
         assertTrue("背景应该是浅色，实际 #${Integer.toHexString(value.data)}", ((value.data shr 16) and 0xFF) > 0xC0)
     }
 
-    private fun findButton(activity: Activity, text: String): Button? = find(activity.window.decorView) { v ->
-        v is Button && v.text.toString() == text
-    } as Button?
+    private fun findText(activity: Activity, text: String): View? =
+        find(activity.window.decorView) { v -> v is TextView && v.text.toString() == text }
 
     private fun find(view: View, predicate: (View) -> Boolean): View? {
         if (predicate(view)) return view

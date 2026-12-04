@@ -1,5 +1,6 @@
 .gradle/
 build/
+.tools/
 local.properties
 *.iml
 .idea/

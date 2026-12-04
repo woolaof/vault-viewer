@@ -21,10 +21,23 @@ class FakeGitHub : Dispatcher() {
         private set
     var refPatches = 0
         private set
+    var updateRefAttempts = 0
+        private set
     var unauthorized = false
 
-    fun put(path: String, content: String) {
-        files[path] = content.toByteArray(Charsets.UTF_8)
+    /** 前 N 次 PATCH ref 返回 422，模拟同步期间远端又有人提交。 */
+    var updateRefFailures = 0
+
+    /** 让 tree 响应带上 truncated = true，模拟 GitHub 只返回一部分目录树。 */
+    var truncated = false
+
+    /** createTree 建出的树先挂在这里，PATCH ref 成功才落到 files。 */
+    private var staged: Map<String, ByteArray?>? = null
+
+    fun put(path: String, content: String) = put(path, content.toByteArray(Charsets.UTF_8))
+
+    fun put(path: String, content: ByteArray) {
+        files[path] = content
         bump()
     }
 
@@ -54,6 +67,7 @@ class FakeGitHub : Dispatcher() {
                         files.map { (p, bytes) ->
                             TreeEntry(path = p, mode = "100644", type = "blob", sha = blobSha(bytes), size = bytes.size.toLong())
                         },
+                        truncated = truncated,
                     ),
                 ),
             )
@@ -70,18 +84,23 @@ class FakeGitHub : Dispatcher() {
             }
             method == "POST" && path.endsWith("/git/trees") -> {
                 val body = json.decodeFromString<TreeRequest>(request.body.readUtf8())
-                for (item in body.tree) {
-                    val sha = item.sha
-                    if (sha == null) files.remove(item.path)
-                    else files[item.path] = blobsBySha[sha] ?: ByteArray(0)
+                staged = body.tree.associate { item ->
+                    item.path to item.sha?.let { blobsBySha[it] ?: ByteArray(0) }
                 }
                 ok(json.encodeToString(ShaResponse("tree-${++counter}")))
             }
             method == "POST" && path.endsWith("/git/commits") -> {
-                commitSha = "c${++counter}"
-                ok(json.encodeToString(ShaResponse(commitSha)))
+                // 提交本身不移动分支，只有 PATCH 成功才算数
+                ok(json.encodeToString(ShaResponse("c${++counter}")))
             }
             method == "PATCH" && path.endsWith("/git/refs/heads/main") -> {
+                updateRefAttempts++
+                if (updateRefAttempts <= updateRefFailures) {
+                    return MockResponse().setResponseCode(422)
+                        .setBody("""{"message":"Update is not a fast forward"}""")
+                }
+                staged?.forEach { (p, bytes) -> if (bytes == null) files.remove(p) else files[p] = bytes }
+                staged = null
                 refPatches++
                 val body = json.decodeFromString<RefUpdate>(request.body.readUtf8())
                 commitSha = body.sha
