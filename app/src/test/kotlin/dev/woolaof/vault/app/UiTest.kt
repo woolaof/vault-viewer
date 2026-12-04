@@ -93,6 +93,10 @@ class UiTest {
 
         val text = activity.preview.text.toString()
         assertFalse("原始双链语法不该出现在预览里：$text", text.contains("![[pic.png]]"))
+        // 图片是异步解码的，等主线程空闲后再截
+        Thread.sleep(500)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        activity.preview.invalidate()
         screenshot(activity.preview, "04-preview-image.png")
     }
 
