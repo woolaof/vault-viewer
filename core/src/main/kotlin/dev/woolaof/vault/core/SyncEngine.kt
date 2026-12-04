@@ -51,7 +51,17 @@ class SyncEngine(
 
     val currentState: VaultState get() = state
 
-    fun pull(): SyncResult {
+    /** 远端当前的提交号，诊断用。 */
+    fun remoteHead(): String = api.ref()
+
+    /** 本地受管文件数。 */
+    fun localCount(): Int = scanLocal().size
+
+    /**
+     * 拉取远端变化。
+     * overwrite 里的路径即使本地改过也用远端版本覆盖，用于「保留云端」。
+     */
+    fun pull(overwrite: Set<String> = emptySet()): SyncResult {
         val ref = api.ref()
         val remoteTree = api.commitTree(ref)
         val entries = api.tree(remoteTree)
@@ -66,8 +76,8 @@ class SyncEngine(
             if (known?.sha == entry.sha) continue
 
             val local = localSha(entry.path)
-            if (local != null && known != null && local != known.sha) {
-                // 本地改过，远端也改过，留给用户决定
+            val locallyChanged = local != null && known != null && local != known.sha
+            if (locallyChanged && entry.path !in overwrite) {
                 conflicts += entry.path
                 continue
             }
@@ -80,7 +90,7 @@ class SyncEngine(
         for ((path, known) in state.files.toMap()) {
             if (path in remote) continue
             val local = localSha(path)
-            if (local != null && local != known.sha) {
+            if (local != null && local != known.sha && path !in overwrite) {
                 conflicts += path
                 continue
             }
@@ -93,10 +103,14 @@ class SyncEngine(
         return SyncResult(downloaded, conflicts, ref)
     }
 
+    /** 「保留云端」：把指定路径的远端版本取下来覆盖本地。 */
+    fun acceptRemote(paths: Set<String>): SyncResult = pull(overwrite = paths)
+
     /**
-     * 一个提交装下这次所有改动。任一文件远端也改过就整批放弃，不写远端。
+     * 一个提交装下这次所有改动。
+     * force = true 时不看冲突，直接用本地版本覆盖远端对应文件。
      */
-    fun push(message: String): PushResult {
+    fun push(message: String, force: Boolean = false): PushResult {
         var attempt = 0
         while (true) {
             attempt++
@@ -108,11 +122,13 @@ class SyncEngine(
 
             val local = scanLocal()
             val changed = local.filter { (path, sha) -> state.files[path]?.sha != sha }
-            val conflicts = changed.keys.filter { path ->
-                val remoteSha = remote[path] ?: return@filter false
-                remoteSha != state.files[path]?.sha
+            if (!force) {
+                val conflicts = changed.keys.filter { path ->
+                    val remoteSha = remote[path] ?: return@filter false
+                    remoteSha != state.files[path]?.sha
+                }
+                if (conflicts.isNotEmpty()) return PushResult.Conflicts(conflicts.toList())
             }
-            if (conflicts.isNotEmpty()) return PushResult.Conflicts(conflicts.toList())
             if (changed.isEmpty()) return PushResult.NoChange
 
             val items = changed.map { (path, _) ->
@@ -136,6 +152,9 @@ class SyncEngine(
             return PushResult.Updated(commit, changed.keys.toList())
         }
     }
+
+    /** 「保留手机版」：不做冲突检查，直接覆盖远端。 */
+    fun pushForce(message: String): PushResult = push(message, force = true)
 
     /** 目录里所有受管文件的 blob sha。 */
     fun scanLocal(): Map<String, String> {

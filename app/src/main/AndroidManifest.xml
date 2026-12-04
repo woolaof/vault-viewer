@@ -19,6 +19,10 @@
         </activity>
 
         <activity
+            android:name=".DiagnosticsActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".EditorActivity"
             android:exported="true"
             android:windowSoftInputMode="adjustResize" />

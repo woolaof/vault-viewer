@@ -160,4 +160,34 @@ class SyncEngineTest {
         assertTrue(error is GitHubException)
         assertEquals(401, (error as GitHubException).code)
     }
+
+    @Test
+    fun `强制推送覆盖远端`() {
+        fake.put("a.md", "原始")
+        val e = engine()
+        e.pull()
+
+        File(dir, "a.md").writeText("本地改")
+        fake.put("a.md", "远端改")
+
+        val result = e.pushForce("phone: force")
+
+        assertTrue(result is PushResult.Updated)
+        assertEquals("本地改", String(fake.files["a.md"]!!))
+    }
+
+    @Test
+    fun `保留云端时覆盖本地`() {
+        fake.put("a.md", "原始")
+        val e = engine()
+        e.pull()
+
+        File(dir, "a.md").writeText("本地改")
+        fake.put("a.md", "远端改")
+
+        val result = e.acceptRemote(setOf("a.md"))
+
+        assertEquals(emptyList<String>(), result.conflicts)
+        assertEquals("远端改", File(dir, "a.md").readText())
+    }
 }

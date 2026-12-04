@@ -26,6 +26,9 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     needs: core
+    env:
+      ROBOLECTRIC_JAR: android-all-instrumented-15-robolectric-12650502-i7.jar
+      ROBOLECTRIC_VER: 15-robolectric-12650502-i7
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -39,42 +42,24 @@ jobs:
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "sdk.dir=$SDK" > local.properties
           "$SDK/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null
-      - run: ./gradlew :app:assembleDebug -PbuildNumber=${{ github.run_number }} --no-daemon --stacktrace
+      - uses: actions/cache@v4
+        with:
+          path: .robolectric-deps
+          key: robolectric-${{ env.ROBOLECTRIC_VER }}
+      - name: robolectric jar
+        run: |
+          mkdir -p .robolectric-deps
+          test -s ".robolectric-deps/$ROBOLECTRIC_JAR" || curl -sSL --retry 3 -o ".robolectric-deps/$ROBOLECTRIC_JAR" \
+            "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$ROBOLECTRIC_VER/$ROBOLECTRIC_JAR"
+      - run: ./gradlew :app:assembleDebug :app:testDebugUnitTest -PbuildNumber=${{ github.run_number }} --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-screenshots
+          path: app/build/screenshots
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: vault-viewer-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-      - name: emulator smoke
-        continue-on-error: true
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 29
-          target: default
-          arch: x86_64
-          disable-animations: true
-          script: |
-            set -e
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell run-as dev.woolaof.vault mkdir -p files/vault
-            printf '# 测试笔记\n\n正文一行\n' | base64 > /tmp/note.b64
-            adb shell "run-as dev.woolaof.vault sh -c 'base64 -d > files/vault/note.md'" < /tmp/note.b64
-            adb shell am start -n dev.woolaof.vault/.MainActivity --es token dummy --es owner o --es repo r
-            sleep 3
-            adb shell uiautomator dump /sdcard/ui.xml
-            adb pull /sdcard/ui.xml ui-main.xml
-            grep -q "note.md" ui-main.xml
-            adb exec-out screencap -p > shot-list.png
-            adb shell am start -n dev.woolaof.vault/.EditorActivity --es path note.md
-            sleep 2
-            adb exec-out screencap -p > shot-editor.png
-            ls -l shot-list.png shot-editor.png
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: emulator-screenshots
-          path: |
-            shot-list.png
-            shot-editor.png
-            ui-main.xml
-          if-no-files-found: ignore

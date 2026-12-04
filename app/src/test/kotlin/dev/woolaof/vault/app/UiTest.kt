@@ -1,0 +1,137 @@
+package dev.woolaof.vault.app
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-xhdpi")
+class UiTest {
+
+    private lateinit var ctx: Context
+    private lateinit var root: File
+
+    @Before
+    fun setUp() {
+        ctx = RuntimeEnvironment.getApplication()
+        root = VaultStore.root(ctx).apply { deleteRecursively(); mkdirs() }
+        File(root, "高中/化学").mkdirs()
+        File(root, "高中/化学/笔记.md").writeText("# 化学\n\n- 第一行\n- 第二行\n\n![[pic.png]]\n")
+        File(root, "日记").mkdirs()
+        File(root, "我的现状.md").writeText("# 现状\n")
+        writeImage(File(root, "pic.png"))
+        Settings(ctx).apply {
+            owner = "woolaof"
+            repo = "obsidian_vault"
+            branch = "main"
+            token = "test-token"
+        }
+    }
+
+    private fun writeImage(target: File) {
+        val bitmap = Bitmap.createBitmap(120, 80, Bitmap.Config.ARGB_8888)
+        Canvas(bitmap).drawColor(android.graphics.Color.rgb(200, 60, 40))
+        target.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test
+    fun `文件列表显示中文目录和文件`() {
+        val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val items = (0 until activity.adapter.count).map { activity.adapter.getItem(it) }
+
+        assertTrue("应有日记目录，实际 $items", items.contains("日记/"))
+        assertTrue("应有高中目录，实际 $items", items.contains("高中/"))
+        assertTrue("应有根目录笔记，实际 $items", items.contains("我的现状.md"))
+        screenshot(activity, "01-list.png")
+    }
+
+    @Test
+    fun `编辑器保存并预览`() {
+        val intent = Intent(ctx, EditorActivity::class.java).putExtra("path", "高中/化学/笔记.md")
+        val activity = Robolectric.buildActivity(EditorActivity::class.java, intent).setup().get()
+
+        assertEquals("# 化学\n\n- 第一行\n- 第二行\n\n![[pic.png]]\n", activity.editor.text.toString())
+
+        activity.editor.setText("# 改过的标题\n\n正文\n")
+        val save = findButton(activity, "保存")
+        assertNotNull("找不到保存按钮", save)
+        save!!.performClick()
+
+        assertEquals("# 改过的标题\n\n正文\n", File(root, "高中/化学/笔记.md").readText())
+        screenshot(activity, "02-editor.png")
+
+        findButton(activity, "预览")!!.performClick()
+        assertEquals(View.VISIBLE, activity.previewScroll.visibility)
+        assertTrue("预览文本为空，实际=「${activity.preview.text}」", activity.preview.text.contains("改过的标题"))
+        screenshot(activity.preview, "03-preview.png")
+    }
+
+    @Test
+    fun `预览把双链图片换成可渲染的链接`() {
+        val intent = Intent(ctx, EditorActivity::class.java).putExtra("path", "高中/化学/笔记.md")
+        val activity = Robolectric.buildActivity(EditorActivity::class.java, intent).setup().get()
+        findButton(activity, "预览")!!.performClick()
+
+        val text = activity.preview.text.toString()
+        assertFalse("原始双链语法不该出现在预览里：$text", text.contains("![[pic.png]]"))
+        screenshot(activity.preview, "04-preview-image.png")
+    }
+
+    @Test
+    fun `没有 token 时弹设置`() {
+        Settings(ctx).token = ""
+        val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        assertNotNull("应该弹出设置对话框", org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog())
+        val dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
+        screenshot(dialog.window!!.decorView, "05-settings.png")
+    }
+
+    private fun findButton(activity: Activity, text: String): Button? = find(activity.window.decorView) { v ->
+        v is Button && v.text.toString() == text
+    } as Button?
+
+    private fun find(view: View, predicate: (View) -> Boolean): View? {
+        if (predicate(view)) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                find(view.getChildAt(i), predicate)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun screenshot(activity: Activity, name: String) = screenshot(activity.window.decorView, name)
+
+    private fun screenshot(view: View, name: String) {
+        val w = 1080
+        val h = 2160
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY),
+        )
+        view.layout(0, 0, w, h)
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        val dir = File("build/screenshots").apply { mkdirs() }
+        File(dir, name).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+}

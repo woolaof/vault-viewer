@@ -2,6 +2,7 @@ package dev.woolaof.vault.app
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -14,10 +15,12 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
-import dev.woolaof.vault.core.GitHubException
 import dev.woolaof.vault.core.PushResult
 import dev.woolaof.vault.core.SyncEngine
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
@@ -25,22 +28,28 @@ class MainActivity : Activity() {
     private lateinit var settings: Settings
     private lateinit var list: ListView
     private lateinit var pathLabel: TextView
-    private lateinit var adapter: ArrayAdapter<String>
+    private lateinit var syncButton: Button
+    internal lateinit var adapter: ArrayAdapter<String>
     private val executor = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
 
     private var currentDir = ""
-    private var files: List<File> = emptyList()
+    internal var files: List<File> = emptyList()
+    private var busy = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settings = Settings(this)
-        // 冒烟测试用：直接带参数启动，跳过设置对话框
         intent?.getStringExtra("token")?.let { settings.token = it }
         intent?.getStringExtra("owner")?.let { settings.owner = it }
         intent?.getStringExtra("repo")?.let { settings.repo = it }
         setContentView(buildLayout())
         if (!settings.configured) showSettings() else refresh()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (settings.configured) refresh()
     }
 
     private fun buildLayout(): LinearLayout {
@@ -54,17 +63,20 @@ class MainActivity : Activity() {
             text = "库"
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val sync = Button(this).apply {
+        syncButton = Button(this).apply {
             text = "同步"
             setOnClickListener { sync() }
         }
-        val config = Button(this).apply {
+        bar.addView(pathLabel)
+        bar.addView(syncButton)
+        bar.addView(Button(this).apply {
+            text = "＋"
+            setOnClickListener { newNote() }
+        })
+        bar.addView(Button(this).apply {
             text = "设置"
             setOnClickListener { showSettings() }
-        }
-        bar.addView(pathLabel)
-        bar.addView(sync)
-        bar.addView(config)
+        })
 
         list = ListView(this)
         adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, mutableListOf<String>())
@@ -75,10 +87,7 @@ class MainActivity : Activity() {
                 currentDir = relative(file)
                 refresh()
             } else {
-                startActivity(
-                    android.content.Intent(this, EditorActivity::class.java)
-                        .putExtra("path", relative(file)),
-                )
+                startActivity(Intent(this, EditorActivity::class.java).putExtra("path", relative(file)))
             }
         }
 
@@ -91,8 +100,7 @@ class MainActivity : Activity() {
 
     override fun onBackPressed() {
         if (currentDir.isNotEmpty()) {
-            val parent = currentDir.substringBeforeLast('/', "")
-            currentDir = parent
+            currentDir = currentDir.substringBeforeLast('/', "")
             refresh()
             return
         }
@@ -117,39 +125,153 @@ class MainActivity : Activity() {
     private fun relative(file: File): String =
         file.relativeTo(VaultStore.root(this)).invariantSeparatorsPath
 
+    private fun setBusy(value: Boolean) {
+        busy = value
+        syncButton.isEnabled = !value
+        syncButton.text = if (value) "同步中…" else "同步"
+    }
+
     private fun sync() {
+        if (busy) return
         if (!settings.configured) {
             showSettings()
             return
         }
-        toast("同步中…")
+        setBusy(true)
+        val log = SyncLog(this)
         executor.execute {
-            val result = runCatching { VaultStore.engine(this, settings).pull() }
-            handler.post {
-                result.onSuccess {
-                    val conflicts = if (it.conflicts.isEmpty()) "" else "，${it.conflicts.size} 个冲突未覆盖"
-                    toast("下载 ${it.downloaded} 个文件$conflicts")
+            try {
+                val engine = VaultStore.engine(this, settings)
+                val pulled = engine.pull()
+                if (pulled.conflicts.isNotEmpty()) {
+                    log.fail("拉取", "冲突 ${pulled.conflicts.size} 个：${pulled.conflicts.joinToString()}")
+                    handler.post {
+                        setBusy(false)
+                        refresh()
+                        showConflicts(engine, pulled.conflicts)
+                    }
+                    return@execute
+                }
+
+                when (val pushed = engine.push("phone: ${now()}")) {
+                    is PushResult.Updated -> {
+                        log.ok("同步", "下载 ${pulled.downloaded}，上传 ${pushed.files.size}")
+                        handler.post {
+                            setBusy(false)
+                            refresh()
+                            toast("下载 ${pulled.downloaded}，上传 ${pushed.files.size}")
+                        }
+                    }
+                    is PushResult.NoChange -> {
+                        log.ok("同步", "下载 ${pulled.downloaded}，无本地改动")
+                        handler.post {
+                            setBusy(false)
+                            refresh()
+                            toast(if (pulled.downloaded > 0) "下载 ${pulled.downloaded} 个文件" else "已经是最新")
+                        }
+                    }
+                    is PushResult.Conflicts -> {
+                        log.fail("推送", "冲突 ${pushed.paths.size} 个")
+                        handler.post {
+                            setBusy(false)
+                            refresh()
+                            showConflicts(engine, pushed.paths)
+                        }
+                    }
+                }
+            } catch (e: Throwable) {
+                log.fail("同步", e.javaClass.simpleName + ": " + (e.message ?: ""))
+                handler.post {
+                    setBusy(false)
                     refresh()
-                }.onFailure { toastError(it) }
+                    showError(e)
+                }
             }
         }
     }
 
-    private fun toastError(error: Throwable) {
-        val text = when (error) {
-            is GitHubException -> when (error.code) {
-                401 -> "token 无效或过期"
-                403 -> "没有权限（403）"
-                404 -> "仓库或分支不存在"
-                else -> "GitHub 返回 ${error.code}"
+    private fun showConflicts(engine: SyncEngine, paths: List<String>) {
+        AlertDialog.Builder(this)
+            .setTitle("${paths.size} 个文件两边都改过")
+            .setMessage(paths.joinToString("\n") + "\n\n选哪边，另一边的版本都会被覆盖。")
+            .setPositiveButton("保留手机版") { _, _ -> pushForce(engine) }
+            .setNegativeButton("用云端版") { _, _ -> acceptRemote(engine, paths) }
+            .setNeutralButton("稍后", null)
+            .show()
+    }
+
+    private fun pushForce(engine: SyncEngine) {
+        setBusy(true)
+        executor.execute {
+            try {
+                val result = engine.pushForce("phone: 覆盖 ${now()}")
+                handler.post {
+                    setBusy(false)
+                    refresh()
+                    toast(if (result is PushResult.Updated) "已覆盖云端 ${result.files.size} 个文件" else "没有要上传的改动")
+                }
+            } catch (e: Throwable) {
+                handler.post { setBusy(false); showError(e) }
             }
-            else -> error.message ?: error.javaClass.simpleName
         }
-        toast(text)
+    }
+
+    private fun acceptRemote(engine: SyncEngine, paths: List<String>) {
+        setBusy(true)
+        executor.execute {
+            try {
+                val result = engine.acceptRemote(paths.toSet())
+                handler.post {
+                    setBusy(false)
+                    refresh()
+                    toast("已用云端版本覆盖 ${result.downloaded} 个文件")
+                }
+            } catch (e: Throwable) {
+                handler.post { setBusy(false); showError(e) }
+            }
+        }
+    }
+
+    private fun showError(error: Throwable) {
+        val info = Errors.describe(error)
+        AlertDialog.Builder(this)
+            .setTitle(info.title)
+            .setMessage("${info.message}\n\n${info.hint}\n\n${error.javaClass.simpleName}: ${error.message ?: ""}")
+            .setPositiveButton("诊断") { _, _ -> startActivity(Intent(this, DiagnosticsActivity::class.java)) }
+            .setNegativeButton("知道了", null)
+            .show()
+    }
+
+    private fun newNote() {
+        if (busy) return
+        val input = EditText(this).apply { hint = "笔记名，不用写 .md"; setSingleLine(true) }
+        AlertDialog.Builder(this)
+            .setTitle(if (currentDir.isEmpty()) "新建笔记" else "在 /$currentDir 下新建")
+            .setView(input)
+            .setPositiveButton("创建") { _, _ ->
+                val name = input.text.toString().trim().removeSuffix(".md")
+                if (name.isBlank()) return@setPositiveButton
+                val target = File(VaultStore.root(this), if (currentDir.isEmpty()) "$name.md" else "$currentDir/$name.md")
+                target.parentFile?.mkdirs()
+                if (target.exists()) {
+                    toast("已经有同名笔记")
+                    return@setPositiveButton
+                }
+                target.writeText("# $name\n\n")
+                refresh()
+                startActivity(Intent(this, EditorActivity::class.java).putExtra("path", relative(target)))
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun showSettings() {
-        val fields = listOf("owner" to settings.owner, "repo" to settings.repo, "branch" to settings.branch, "token" to settings.token)
+        val fields = listOf(
+            "owner" to settings.owner,
+            "repo" to settings.repo,
+            "branch" to settings.branch,
+            "token" to settings.token,
+        )
         val inputs = fields.map { (name, value) ->
             EditText(this).apply {
                 hint = name
@@ -173,9 +295,12 @@ class MainActivity : Activity() {
                 refresh()
             }
             .setNegativeButton("取消", null)
-            .setCancelable(!settings.configured)
+            .setNeutralButton("诊断") { _, _ -> startActivity(Intent(this, DiagnosticsActivity::class.java)) }
+            .setCancelable(settings.configured)
             .show()
     }
+
+    private fun now(): String = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date())
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
@@ -184,14 +309,5 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         executor.shutdown()
         super.onDestroy()
-    }
-
-    // 预留：后续把手动提交接到这个入口
-    @Suppress("unused")
-    private fun push(engine: SyncEngine) {
-        val result = engine.push("phone: 手动同步")
-        if (result is PushResult.Conflicts) {
-            toast("有冲突：${result.paths.joinToString()}")
-        }
     }
 }
