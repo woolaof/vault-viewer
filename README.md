@@ -31,6 +31,28 @@
 - 同步：先拉后推，一个提交装下所有改动；两边都改过时弹窗选「保留手机版」或「用云端版」
 - 设置：owner / repo / branch / token、外观（跟随系统 / 浅色 / 深色）；「诊断」里看本地状态和最近 50 次同步记录
 
+## 测试
+
+```bash
+scripts/test.sh          # core + app 全部单元测试，约 1 分钟
+scripts/test.sh --live   # 加真 GitHub 往返，要 .secrets/vault-app-token
+```
+
+app 测试跑完在 `app/build/screenshots/` 留截图，改界面后直接看图。
+
+## 文档
+
+- `docs/架构.md`：同步规则、状态文件、冲突与删除、渲染、外观
+- `docs/开发.md`：环境、构建、测试、发布、排障
+- `AGENTS.md`：给接手的 agent 看的入口和铁律
+- `docs/对话记录-2026-12-04.md`：这个项目从方案到 0.2.12 的对话存档
+
 ## 构建
 
-CI 出 `app-debug.apk`，产物在 Actions 的 artifact 里。
+```bash
+export ANDROID_HOME=/root/projects/通用/.tools/android-sdk
+export GRADLE_USER_HOME=/root/projects/通用/.tools/gradle-home
+/root/projects/通用/.tools/gradle-8.11.1/bin/gradle :app:assembleDebug -PbuildNumber=13
+```
+
+CI 出 `app-debug.apk`，产物在 Actions 的 artifact 里；发布用 GitHub Release，见 `docs/开发.md`。
