@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.VaultViewer" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#FF2F6F5E</item>
+        <item name="android:statusBarColor">#FFF6F4EF</item>
+        <item name="android:navigationBarColor">#FFF6F4EF</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
