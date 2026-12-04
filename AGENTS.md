@@ -2,6 +2,8 @@
 
 安卓上打开并编辑 GitHub 上的 Obsidian 库。原生 View，不跑 git，直接调 GitHub 的 Git Data API。装在用户的小米/红米级 Android 10 设备上，安装包 2.3 MB。
 
+项目在 `/root/projects/vault-viewer`（DSH 工作区就叫这个）。工具链不在项目里，共用 `/root/projects/通用/.tools`；`scripts/test.sh` 的默认值指向那里。
+
 改代码前先读 `docs/架构.md`（同步规则、冲突和删除的语义都在里面），发布流程在 `docs/开发.md`。
 
 ## 目录
